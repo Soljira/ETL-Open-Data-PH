@@ -1,15 +1,24 @@
 from django.urls import path
-from . import views, api_views
+from . import views, api_views, viz_views
 
 urlpatterns = [
     # ── GUI pages ──────────────────────────────────────────────────────────
     path("", views.index, name="index"),
+    path("visualize/", viz_views.visualize, name="visualize"),
     path("observations/", views.observations, name="observations"),
     path("pipeline/", views.pipeline, name="pipeline"),
     path("pipeline/run/", views.pipeline_run, name="pipeline_run"),
     path("pipeline/logs/", views.pipeline_logs, name="pipeline_logs"),
     path("api-docs/", views.api_docs, name="api_docs"),
     path("downloads/", views.downloads, name="downloads"),
+
+    # ── Visualize page data (internal JSON used by the charts) ─────────────
+    path("visualize/api/overview", viz_views.api_overview, name="viz_overview"),
+    path("visualize/api/catalog",  viz_views.api_catalog,  name="viz_catalog"),
+    path("visualize/api/meta",     viz_views.api_meta,     name="viz_meta"),
+    path("visualize/api/entities", viz_views.api_entities, name="viz_entities"),
+    path("visualize/api/trend",    viz_views.api_trend,    name="viz_trend"),
+    path("visualize/api/ranking",  viz_views.api_ranking,  name="viz_ranking"),
 
     # ── File download pages (GUI, same host) ───────────────────────────────
     path("download/<str:kind>/", views.files_list, name="files_list"),

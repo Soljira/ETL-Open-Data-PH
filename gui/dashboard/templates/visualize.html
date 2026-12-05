@@ -1,0 +1,577 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Visualize - Open Data PH ETL{% endblock %}
+
+{% block extra_css %}
+<style>
+    .kpi-label { font-size: .75rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
+    .kpi-value { font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 1.9rem; line-height: 1.1; }
+    .viz-step { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #64748b; margin-bottom: .4rem; }
+    .viz-step .num { display: inline-flex; width: 1.35rem; height: 1.35rem; align-items: center; justify-content: center;
+                     border-radius: 50%; background: #e0f2fe; color: #0369a1; margin-right: .4rem; font-size: .72rem; }
+    .viz-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--bs-border-color); border-radius: 10px; background: #fff; }
+    .viz-group { position: sticky; top: 0; background: #f1f5f9; font-size: .7rem; font-weight: 700; color: #475569;
+                 text-transform: uppercase; letter-spacing: .06em; padding: .3rem .75rem; z-index: 1; }
+    .viz-item { display: block; width: 100%; text-align: left; background: none; border: 0; padding: .55rem .75rem;
+                border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+    .viz-item:hover { background: #f0f9ff; }
+    .viz-item.active { background: #e0f2fe; box-shadow: inset 3px 0 0 #0284c7; }
+    .viz-item .main { font-weight: 600; font-size: .86rem; color: #0f172a; line-height: 1.25; }
+    .viz-item .sub { font-size: .73rem; color: #64748b; }
+    .viz-item code { font-size: .7rem; color: #0369a1; }
+    .chip { display: inline-flex; align-items: center; gap: .4rem; background: #fff; border: 1px solid var(--bs-border-color);
+            border-radius: 999px; padding: .2rem .35rem .2rem .6rem; font-size: .78rem; max-width: 100%; }
+    .chip .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 230px; }
+    .chip button { border: 0; background: #f1f5f9; border-radius: 50%; width: 1.3rem; height: 1.3rem; line-height: 1; color: #475569; }
+    .chip button:hover { background: #fee2e2; color: #b91c1c; }
+    .swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 3px; flex: none; }
+    .ent-wrap { position: relative; }
+    .ent-menu { position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 20; background: #fff;
+                border: 1px solid var(--bs-border-color); border-radius: 10px; max-height: 260px; overflow-y: auto;
+                box-shadow: 0 10px 20px -5px rgba(15,23,42,.15); display: none; }
+    .ent-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: .4rem .75rem; font-size: .82rem; }
+    .ent-menu button:hover { background: #f0f9ff; }
+    .ent-menu .hint { padding: .4rem .75rem; font-size: .75rem; color: #94a3b8; }
+    .chart-box { position: relative; height: 430px; }
+    .chart-box.small { height: 260px; }
+    #chart-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                   text-align: center; color: #64748b; background: rgba(255,255,255,.92); z-index: 5; padding: 1rem; }
+    .sum-table td, .sum-table th { font-size: .8rem; padding: .35rem .5rem; white-space: nowrap; }
+    .sum-table td.lbl { white-space: normal; max-width: 340px; }
+    .up { color: #15803d; } .down { color: #b91c1c; }
+    .seg .btn { padding: .35rem .8rem; font-size: .8rem; }
+    .form-select-sm, .form-control-sm { font-size: .82rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="viz-root" data-base="{% url 'visualize' %}api/">
+
+<div class="mb-4">
+    <h1 class="display-6 fw-bold mb-2">Visualize</h1>
+    <p class="text-muted mb-0">Explore the warehouse as charts — no BI tool needed. Pick a dataset, choose what to compare, and download the result.</p>
+</div>
+
+<!-- ───────────────────────── Overview ───────────────────────── -->
+<div id="overview-error" class="alert alert-warning d-none"></div>
+<div class="row g-4 mb-4" id="overview">
+    <div class="col-lg-4">
+        <div class="row g-3">
+            <div class="col-6 col-lg-12"><div class="card p-3"><div class="kpi-label">Observations</div><div class="kpi-value" id="kpi-rows">–</div></div></div>
+            <div class="col-6 col-lg-12"><div class="card p-3"><div class="kpi-label">Datasets</div><div class="kpi-value" id="kpi-ds">–</div></div></div>
+            <div class="col-12"><div class="card p-3"><div class="kpi-label">Years covered</div><div class="kpi-value" id="kpi-years">–</div></div></div>
+        </div>
+    </div>
+    <div class="col-lg-3 col-md-5">
+        <div class="card p-3">
+            <div class="kpi-label mb-2">Rows by category</div>
+            <div class="chart-box small"><canvas id="ov-cat" aria-label="Rows by category"></canvas></div>
+        </div>
+    </div>
+    <div class="col-lg-5 col-md-7">
+        <div class="card p-3">
+            <div class="kpi-label mb-2">Observations per year</div>
+            <div class="chart-box small"><canvas id="ov-cov" aria-label="Observations per year"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<!-- ───────────────────────── Builder ───────────────────────── -->
+<div class="row g-4">
+    <!-- Controls -->
+    <div class="col-lg-4">
+        <div class="card p-3">
+            <div class="viz-step"><span class="num">1</span>Dataset</div>
+            <input id="ds-search" type="search" class="form-control form-control-sm mb-2" placeholder="Search datasets (e.g. rice, tax, CPI)…" aria-label="Search datasets">
+            <div id="ds-list" class="viz-list mb-3" role="listbox" aria-label="Datasets"></div>
+
+            <div id="measure-block" class="mb-3 d-none">
+                <div class="viz-step"><span class="num">2</span>Measure</div>
+                <select id="measure" class="form-select form-select-sm" aria-label="Measure"></select>
+            </div>
+
+            <div id="trend-controls">
+                <div class="viz-step"><span class="num" id="num-series">3</span>Series to compare <span class="text-muted fw-normal text-lowercase">(up to 8)</span></div>
+                <div class="ent-wrap mb-2">
+                    <input id="ent-search" type="search" autocomplete="off" class="form-control form-control-sm" placeholder="Type to search areas / items…" aria-label="Search series">
+                    <div id="ent-menu" class="ent-menu"></div>
+                </div>
+                <div id="chips" class="d-flex flex-wrap gap-2 mb-3"></div>
+
+                <div class="row g-2">
+                    <div class="col-6" id="gran-block">
+                        <label class="form-label small fw-semibold text-muted mb-1">Resolution</label>
+                        <select id="gran" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-muted mb-1">Chart</label>
+                        <select id="kind" class="form-select form-select-sm">
+                            <option value="line">Line</option>
+                            <option value="bar">Bars</option>
+                        </select>
+                    </div>
+                    <div class="col-6" id="yf-block">
+                        <label class="form-label small fw-semibold text-muted mb-1">From year</label>
+                        <select id="yf" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-6" id="yt-block">
+                        <label class="form-label small fw-semibold text-muted mb-1">To year</label>
+                        <select id="yt" class="form-select form-select-sm"></select>
+                    </div>
+                </div>
+            </div>
+
+            <div id="rank-controls" class="d-none">
+                <div class="viz-step"><span class="num" id="num-rank">3</span>Ranking options</div>
+                <div class="row g-2">
+                    <div class="col-6" id="ry-block">
+                        <label class="form-label small fw-semibold text-muted mb-1">Year</label>
+                        <select id="ry" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-6" id="rp-block">
+                        <label class="form-label small fw-semibold text-muted mb-1">Period</label>
+                        <select id="rp" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-6" id="rl-block">
+                        <label class="form-label small fw-semibold text-muted mb-1">Level</label>
+                        <select id="rl" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-muted mb-1">Show</label>
+                        <select id="rn" class="form-select form-select-sm">
+                            <option value="10">Top 10</option><option value="15" selected>Top 15</option>
+                            <option value="25">Top 25</option><option value="50">Top 50</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-muted mb-1">Order</label>
+                        <select id="ro" class="form-select form-select-sm">
+                            <option value="desc">Highest first</option><option value="asc">Lowest first</option>
+                        </select>
+                    </div>
+                    <div class="col-6 d-flex align-items-end">
+                        <div class="form-check small">
+                            <input class="form-check-input" type="checkbox" id="hn" checked>
+                            <label class="form-check-label" for="hn">Hide national total</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chart -->
+    <div class="col-lg-8">
+        <div class="card p-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <div class="seg btn-group" role="group" aria-label="View">
+                    <button type="button" class="btn btn-secondary active" id="tab-trend"><i class="bi bi-graph-up me-1"></i>Trend over time</button>
+                    <button type="button" class="btn btn-secondary" id="tab-rank"><i class="bi bi-bar-chart-steps me-1"></i>Ranking</button>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-png" title="Download chart as image"><i class="bi bi-image me-1"></i>PNG</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-csv" title="Download plotted data"><i class="bi bi-filetype-csv me-1"></i>CSV</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-link" title="Copy a link to this exact chart"><i class="bi bi-link-45deg me-1"></i><span id="btn-link-txt">Copy link</span></button>
+                </div>
+            </div>
+            <h2 class="h6 mb-0" id="chart-title">&nbsp;</h2>
+            <div class="small text-muted mb-2" id="chart-sub">&nbsp;</div>
+            <div class="chart-box">
+                <canvas id="main-chart" role="img" aria-label="Chart of the selected data"></canvas>
+                <div id="chart-state"><div class="spinner-border text-primary mb-2" role="status"></div><div>Loading…</div></div>
+            </div>
+            <div class="table-responsive mt-3" id="summary-wrap"></div>
+        </div>
+    </div>
+</div>
+</div>
+
+<script src="{% static 'dashboard/vendor/chart.umd.js' %}"></script>
+{% verbatim %}
+<script>
+(function () {
+'use strict';
+const BASE = document.getElementById('viz-root').dataset.base;
+const $ = s => document.querySelector(s);
+const PALETTE = ['#0284c7','#e76f51','#2a9d8f','#9b5de5','#f4a261','#264653','#d62828','#8ab17d'];
+const MAX_ENT = 8;
+
+/* ───────── helpers ───────── */
+async function api(path, params) {
+  const u = new URL(BASE + path, location.origin);
+  Object.entries(params || {}).forEach(([k, v]) => {
+    if (v === null || v === undefined || v === '') return;
+    (Array.isArray(v) ? v : [v]).forEach(x => u.searchParams.append(k, x));
+  });
+  let r, j;
+  try { r = await fetch(u); j = await r.json(); }
+  catch (e) { throw new Error('Could not reach the server.'); }
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j;
+}
+const nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const nf2 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const nfC = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+function fmt(v) { return v === null || v === undefined ? '–' : (Math.abs(v) >= 1e6 ? nfC.format(v) : nf2.format(v)); }
+function fmtFull(v) { return v === null || v === undefined ? '–' : nf2.format(v); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function clean(s) { return String(s || '').replace(/(^|\s-\s)[.\u2026]+/g, '$1').trim(); }
+function trunc(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+/* ───────── state ───────── */
+const S = { ds: '', meta: null, measure: '', ents: [], view: 'trend', gran: 'native', kind: 'line',
+            yf: '', yt: '', ry: '', rp: 'auto', rn: 15, rl: '', ro: 'desc', hn: true, pref: 'trend' };
+let catalog = [], chart = null, lastExport = null, token = 0;
+
+/* ───────── chart plumbing ───────── */
+const whiteBg = { id: 'whiteBg', beforeDraw(c) { const x = c.ctx; x.save(); x.globalCompositeOperation = 'destination-over';
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.restore(); } };
+Chart.defaults.font.family = "'Inter', sans-serif";
+Chart.defaults.color = '#475569';
+
+function drawChart(canvas, existing, cfg) {
+  if (existing) existing.destroy();
+  cfg.plugins = (cfg.plugins || []).concat([whiteBg]);
+  return new Chart(canvas, cfg);
+}
+
+function setState(html) {
+  const el = $('#chart-state');
+  if (!html) { el.style.display = 'none'; return; }
+  el.style.display = 'flex'; el.innerHTML = html;
+}
+const loadingHtml = '<div class="spinner-border text-primary mb-2" role="status"></div><div>Loading…</div>';
+const msg = (icon, title, body) => `<i class="bi ${icon} fs-1 mb-2"></i><div class="fw-semibold text-dark">${esc(title)}</div><div class="small">${body}</div>`;
+
+/* ───────── overview ───────── */
+async function loadOverview() {
+  try {
+    const o = await api('overview');
+    $('#kpi-rows').textContent = nf0.format(o.rows);
+    $('#kpi-ds').textContent = nf0.format(o.datasets);
+    $('#kpi-years').textContent = o.year_min ? `${o.year_min}–${o.year_max}` : '–';
+    const colors = ['#0284c7', '#e76f51', '#2a9d8f', '#9b5de5', '#f4a261', '#264653'];
+    new Chart($('#ov-cat'), { type: 'doughnut',
+      data: { labels: o.categories.map(c => c.name),
+              datasets: [{ data: o.categories.map(c => c.rows), backgroundColor: colors, borderWidth: 2 }] },
+      options: { maintainAspectRatio: false, cutout: '62%',
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
+                   tooltip: { callbacks: { label: c => ` ${c.label}: ${nf0.format(c.raw)} rows (${o.categories[c.dataIndex].datasets} datasets)` } } } } });
+    new Chart($('#ov-cov'), { type: 'bar',
+      data: { labels: o.coverage.years,
+              datasets: o.coverage.series.map((s, i) => ({ label: s.category, data: s.data, backgroundColor: colors[i % colors.length], borderWidth: 0 })) },
+      options: { maintainAspectRatio: false,
+        scales: { x: { stacked: true, ticks: { maxTicksLimit: 8 }, grid: { display: false } },
+                  y: { stacked: true, ticks: { callback: v => nfC.format(v) } } },
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
+                   tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${nf0.format(c.raw)}` } } } } });
+  } catch (e) {
+    $('#overview').classList.add('d-none');
+    const b = $('#overview-error'); b.classList.remove('d-none');
+    b.innerHTML = `<i class="bi bi-exclamation-triangle me-2"></i>${esc(e.message)}`;
+  }
+}
+
+/* ───────── dataset picker ───────── */
+function renderDatasets() {
+  const q = $('#ds-search').value.trim().toLowerCase();
+  const rows = catalog.filter(d => !q || (d.id + ' ' + d.title + ' ' + d.sample + ' ' + d.category).toLowerCase().includes(q));
+  const box = $('#ds-list');
+  if (!rows.length) { box.innerHTML = '<div class="p-3 small text-muted">No datasets match.</div>'; return; }
+  let html = '', cat = null;
+  rows.forEach(d => {
+    if (d.category !== cat) { cat = d.category; html += `<div class="viz-group">${esc(cat)}</div>`; }
+    const main = d.title !== d.id ? d.title : (d.sample || d.id);
+    html += `<button type="button" class="viz-item ${d.id === S.ds ? 'active' : ''}" role="option" aria-selected="${d.id === S.ds}" data-id="${esc(d.id)}">
+      <div class="main">${esc(trunc(main, 90))}</div>
+      <div class="sub"><code>${esc(d.id)}</code> · ${esc(d.span)} · ${nf0.format(d.entities)} series</div></button>`;
+  });
+  box.innerHTML = html;
+}
+$('#ds-list').addEventListener('click', e => {
+  const b = e.target.closest('.viz-item'); if (b) selectDataset(b.dataset.id, true);
+});
+$('#ds-search').addEventListener('input', debounce(renderDatasets, 120));
+
+function fillSelect(sel, opts, value) {
+  sel.innerHTML = opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+  if (value !== undefined && opts.some(o => String(o.value) === String(value))) sel.value = value;
+}
+
+async function selectDataset(id, resetSeries, restore) {
+  const my = ++token;
+  S.ds = id; renderDatasets();
+  setState(loadingHtml);
+  try {
+    const m = await api('meta', { dataset_id: id });
+    if (my !== token) return;
+    S.meta = m;
+    const years = m.years || [];
+    const hasTime = m.gran !== 'none';
+
+    // measures
+    const showMeasure = m.measures.length > 1;
+    $('#measure-block').classList.toggle('d-none', !showMeasure);
+    fillSelect($('#measure'), m.measures.map(x => ({ value: x, label: trunc(x, 70) })), restore ? S.measure : undefined);
+    S.measure = showMeasure ? $('#measure').value : (m.measures[0] || '');
+
+    // time controls
+    const yOpts = years.map(y => ({ value: y, label: y }));
+    fillSelect($('#yf'), yOpts, restore ? S.yf : years[0]);
+    fillSelect($('#yt'), yOpts, restore ? S.yt : years[years.length - 1]);
+    S.yf = $('#yf').value; S.yt = $('#yt').value;
+    $('#yf-block').classList.toggle('d-none', years.length < 2);
+    $('#yt-block').classList.toggle('d-none', years.length < 2);
+    const nativeName = m.gran === 'month' ? 'Monthly' : m.gran === 'quarter' ? 'Quarterly' : '';
+    $('#gran-block').classList.toggle('d-none', !nativeName);
+    if (nativeName) fillSelect($('#gran'), [{ value: 'native', label: nativeName }, { value: 'year', label: 'Yearly' }], restore ? S.gran : 'native');
+    S.gran = nativeName ? $('#gran').value : 'native';
+
+    // ranking year
+    fillSelect($('#ry'), years.slice().reverse().map(y => ({ value: y, label: y })), restore && S.ry ? S.ry : years[years.length - 1]);
+    S.ry = hasTime ? $('#ry').value : '';
+    $('#ry-block').classList.toggle('d-none', !hasTime);
+
+    // tabs
+    $('#tab-trend').disabled = !hasTime;
+    if (restore) S.pref = S.view;
+    S.view = hasTime ? S.pref : 'rank';
+
+    if (resetSeries) { S.ents = []; await autoSeries(my); if (my !== token) return; }
+    syncUi();
+    await refresh();
+  } catch (e) { if (my === token) setState(msg('bi-exclamation-triangle', 'Could not load this dataset', esc(e.message))); }
+}
+
+/* ───────── series picker ───────── */
+async function autoSeries(my) {
+  if (S.meta.gran === 'none') return;
+  const r = await api('entities', { dataset_id: S.ds, measure: S.measure, limit: 3 });
+  if (my !== undefined && my !== token) return;
+  S.ents = r.entities.map(e => ({ id: e.id, label: e.label }));
+}
+function renderChips() {
+  $('#chips').innerHTML = S.ents.map((e, i) =>
+    `<span class="chip"><span class="swatch" style="background:${PALETTE[i % PALETTE.length]}"></span>
+     <span class="txt" title="${esc(e.label)}">${esc(e.label)}</span>
+     <button type="button" data-i="${i}" aria-label="Remove ${esc(e.label)}">×</button></span>`).join('')
+    || '<span class="small text-muted">Nothing selected yet — search above.</span>';
+}
+$('#chips').addEventListener('click', e => {
+  const b = e.target.closest('button[data-i]'); if (!b) return;
+  S.ents.splice(+b.dataset.i, 1); renderChips(); refresh();
+});
+const menu = $('#ent-menu');
+let entSeq = 0;
+async function searchEntities() {
+  if (!S.ds || !S.meta || S.meta.gran === 'none') return;
+  const q = $('#ent-search').value.trim(), seq = ++entSeq;
+  try {
+    const r = await api('entities', { dataset_id: S.ds, q, measure: S.measure, limit: 40 });
+    if (seq !== entSeq) return;   // a newer search superseded this one
+    let html = r.entities.map(e =>
+      `<button type="button" data-id="${esc(e.id)}" data-label="${esc(e.label)}" style="padding-left:${0.75 + e.level * 0.9}rem">${esc(trunc(e.label, 80))}</button>`).join('');
+    if (!r.entities.length) html = '<div class="hint">No matches.</div>';
+    if (r.truncated) html += '<div class="hint">More results — keep typing to narrow down.</div>';
+    menu.innerHTML = html; menu.style.display = 'block';
+  } catch (e) { menu.innerHTML = `<div class="hint">${esc(e.message)}</div>`; menu.style.display = 'block'; }
+}
+$('#ent-search').addEventListener('input', debounce(searchEntities, 220));
+$('#ent-search').addEventListener('focus', searchEntities);
+menu.addEventListener('mousedown', e => {
+  const b = e.target.closest('button[data-id]'); if (!b) return;
+  e.preventDefault();
+  if (S.ents.length >= MAX_ENT) { menu.innerHTML = `<div class="hint">Maximum ${MAX_ENT} series — remove one first.</div>`; return; }
+  if (!S.ents.some(x => x.id === b.dataset.id)) { S.ents.push({ id: b.dataset.id, label: b.dataset.label }); renderChips(); refresh(); }
+  $('#ent-search').value = ''; menu.style.display = 'none';
+});
+document.addEventListener('click', e => { if (!e.target.closest('.ent-wrap')) menu.style.display = 'none'; });
+
+/* ───────── ui sync ───────── */
+function syncUi() {
+  const trend = S.view === 'trend';
+  $('#tab-trend').classList.toggle('active', trend);
+  $('#tab-rank').classList.toggle('active', !trend);
+  $('#trend-controls').classList.toggle('d-none', !trend);
+  $('#rank-controls').classList.toggle('d-none', trend);
+  const n = $('#measure-block').classList.contains('d-none') ? 2 : 3;
+  $('#num-series').textContent = n; $('#num-rank').textContent = n;
+  $('#kind').value = S.kind; $('#ro').value = S.ro; $('#rn').value = S.rn; $('#hn').checked = S.hn;
+  renderChips();
+  writeHash();
+}
+$('#tab-trend').addEventListener('click', () => { S.view = S.pref = 'trend'; syncUi(); refresh(); });
+$('#tab-rank').addEventListener('click', () => { S.view = S.pref = 'rank'; syncUi(); refresh(); });
+$('#measure').addEventListener('change', async e => {
+  S.measure = e.target.value; S.ents = []; await autoSeries(); syncUi(); refresh();
+});
+[['#gran', 'gran'], ['#kind', 'kind'], ['#yf', 'yf'], ['#yt', 'yt'], ['#ry', 'ry'], ['#rp', 'rp'], ['#rl', 'rl'], ['#ro', 'ro']]
+  .forEach(([sel, key]) => $(sel).addEventListener('change', e => { S[key] = e.target.value; if (key === 'ry') S.rp = 'auto'; refresh(); }));
+$('#rn').addEventListener('change', e => { S.rn = +e.target.value; refresh(); });
+$('#hn').addEventListener('change', e => { S.hn = e.target.checked; refresh(); });
+
+/* ───────── rendering ───────── */
+async function refresh() {
+  if (!S.ds || !S.meta) return;
+  const my = ++token;
+  writeHash();
+  setState(loadingHtml);
+  try {
+    if (S.view === 'trend') await renderTrend(my); else await renderRanking(my);
+  } catch (e) {
+    if (my === token) { setState(msg('bi-exclamation-triangle', 'Something went wrong', esc(e.message))); $('#summary-wrap').innerHTML = ''; lastExport = null; }
+  }
+}
+
+function datasetName() {
+  const d = catalog.find(x => x.id === S.ds);
+  return d ? (d.title !== d.id ? d.title : (d.sample ? `${d.sample} (${d.id})` : d.id)) : S.ds;
+}
+
+async function renderTrend(my) {
+  if (!S.ents.length) { setState(msg('bi-search', 'Pick something to plot', 'Search for an area or item in step ' + $('#num-series').textContent + ' and it will appear here.')); $('#summary-wrap').innerHTML = ''; lastExport = null; return; }
+  const r = await api('trend', { dataset_id: S.ds, measure: S.measure, entity: S.ents.map(e => e.id),
+    granularity: S.gran, year_from: S.yf, year_to: S.yt });
+  if (my !== token) return;
+  if (!r.has_data) { setState(msg('bi-inbox', 'No data for this selection', 'Try another series or widen the year range.')); $('#summary-wrap').innerHTML = ''; lastExport = null; return; }
+  setState(null);
+  const many = r.labels.length > 80;
+  const ds = r.series.map((s, i) => ({ label: s.label, data: s.data, borderColor: PALETTE[i % PALETTE.length],
+    backgroundColor: S.kind === 'bar' ? PALETTE[i % PALETTE.length] : PALETTE[i % PALETTE.length] + '22',
+    borderWidth: 2, tension: 0.2, pointRadius: many ? 0 : 3, pointHoverRadius: 5, spanGaps: true }));
+  chart = drawChart($('#main-chart'), chart, {
+    type: S.kind === 'bar' ? 'bar' : 'line',
+    data: { labels: r.labels, datasets: ds },
+    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12, maxRotation: 0 } },
+                y: { ticks: { callback: v => fmt(v) }, grid: { color: '#eef2f6' } } },
+      plugins: { legend: { display: false },
+                 tooltip: { callbacks: { label: c => ` ${trunc(c.dataset.label, 55)}: ${fmtFull(c.raw)}` } } } }
+  });
+  const gname = { month: 'Monthly', quarter: 'Quarterly', year: 'Yearly' }[r.granularity];
+  $('#chart-title').textContent = (S.meta.measures.length > 1 ? r.measure : datasetName());
+  $('#chart-sub').textContent = `${gname} · ${r.labels[0]} → ${r.labels[r.labels.length - 1]} · ${datasetName()}`;
+  // summary table
+  let html = `<table class="table table-sm sum-table mb-0"><thead><tr><th>Series</th><th class="text-end">Latest</th><th class="text-end">Change since first</th><th class="text-end">Min</th><th class="text-end">Max</th></tr></thead><tbody>`;
+  r.series.forEach((s, i) => {
+    const pts = s.data.map((v, k) => [v, k]).filter(p => p[0] !== null);
+    if (!pts.length) { html += `<tr><td class="lbl"><span class="swatch me-2" style="background:${PALETTE[i % 8]}"></span>${esc(s.label)}</td><td colspan="4" class="text-muted">no data in this range</td></tr>`; return; }
+    const first = pts[0][0], last = pts[pts.length - 1];
+    const vals = pts.map(p => p[0]);
+    const ch = last[0] - first, pct = first !== 0 ? ch / Math.abs(first) * 100 : null;
+    const cls = ch > 0 ? 'up' : ch < 0 ? 'down' : '';
+    html += `<tr><td class="lbl"><span class="swatch me-2" style="background:${PALETTE[i % 8]}"></span>${esc(s.label)}</td>
+      <td class="text-end">${fmtFull(last[0])} <span class="text-muted">(${esc(r.labels[last[1]])})</span></td>
+      <td class="text-end ${cls}">${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${pct === null ? fmt(ch) : nf2.format(Math.abs(pct)) + '%'}</td>
+      <td class="text-end">${fmtFull(Math.min(...vals))}</td><td class="text-end">${fmtFull(Math.max(...vals))}</td></tr>`;
+  });
+  $('#summary-wrap').innerHTML = html + '</tbody></table>';
+  lastExport = { name: `${S.ds}_trend`, header: ['period'].concat(r.series.map(s => s.label)),
+                 rows: r.labels.map((l, k) => [l].concat(r.series.map(s => s.data[k] === null ? '' : s.data[k]))) };
+}
+
+async function renderRanking(my) {
+  const want = +S.rn;
+  const r = await api('ranking', { dataset_id: S.ds, measure: S.measure, year: S.ry, period: S.rp,
+    limit: Math.min(50, want + (S.hn ? 5 : 0)), order: S.ro, level: S.rl });
+  if (my !== token) return;
+  // period + level selectors come from the response
+  fillSelect($('#rp'), [{ value: 'auto', label: 'Auto (annual / latest)' }].concat(r.periods.map(p => ({ value: p.value, label: p.label }))), S.rp);
+  $('#rp-block').classList.toggle('d-none', r.periods.length < 2);
+  fillSelect($('#rl'), [{ value: '', label: 'All levels' }].concat(r.levels.map(l => ({ value: l, label: l === 0 ? 'Top level' : 'Level ' + l }))), S.rl);
+  $('#rl-block').classList.toggle('d-none', r.levels.length < 2);
+  let items = r.items;
+  if (S.hn) items = items.filter(i => !/^philippines\b/i.test(i.label));
+  items = items.slice(0, want);
+  // drop a " - Something" tail that every bar shares (it is already in the chart title)
+  const tails = items.map(i => (i.label.match(/\s-\s([^-]+)$/) || [])[1]);
+  if (items.length > 1 && tails[0] && tails.every(t => t === tails[0]))
+    items = items.map(i => Object.assign({}, i, { label: i.label.slice(0, i.label.length - tails[0].length - 3) }));
+  if (!items.length) { setState(msg('bi-inbox', 'No data for this selection', 'Try a different year or period.')); $('#summary-wrap').innerHTML = ''; lastExport = null; return; }
+  setState(null);
+  chart = drawChart($('#main-chart'), chart, {
+    type: 'bar',
+    data: { labels: items.map(i => i.label), datasets: [{ data: items.map(i => i.value), backgroundColor: '#0284c7', borderRadius: 4 }] },
+    options: { indexAxis: 'y', maintainAspectRatio: false,
+      scales: { x: { ticks: { callback: v => fmt(v) }, grid: { color: '#eef2f6' } },
+                y: { grid: { display: false }, ticks: { callback: function (v) { return trunc(this.getLabelForValue(v), 38); }, font: { size: 11 } } } },
+      plugins: { legend: { display: false },
+                 tooltip: { callbacks: { title: c => c[0].label, label: c => ' ' + fmtFull(c.raw) } } } }
+  });
+  const pl = r.period_label || '';
+  $('#chart-title').textContent = (S.meta.measures.length > 1 ? r.measure : datasetName());
+  $('#chart-sub').textContent = `${S.ro === 'asc' ? 'Lowest' : 'Highest'} ${items.length} of ${nf0.format(r.total_items)} · ${pl} · ${datasetName()}`;
+  $('#summary-wrap').innerHTML = '';
+  lastExport = { name: `${S.ds}_ranking`, header: ['rank', 'label', 'value'], rows: items.map((i, k) => [k + 1, i.label, i.value]) };
+}
+
+/* ───────── export + share ───────── */
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$('#btn-png').addEventListener('click', () => {
+  if (!chart || !lastExport) return;
+  chart.canvas.toBlob(b => download(b, lastExport.name + '.png'), 'image/png');
+});
+$('#btn-csv').addEventListener('click', () => {
+  if (!lastExport) return;
+  const q = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+  const csv = '\ufeff' + [lastExport.header].concat(lastExport.rows).map(r => r.map(q).join(',')).join('\r\n');
+  download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), lastExport.name + '.csv');
+});
+$('#btn-link').addEventListener('click', async () => {
+  writeHash();
+  try { await navigator.clipboard.writeText(location.href); } catch (e) { prompt('Copy this link:', location.href); }
+  const t = $('#btn-link-txt'); t.textContent = 'Copied!'; setTimeout(() => t.textContent = 'Copy link', 1500);
+});
+
+/* ───────── shareable state in the URL hash ───────── */
+function writeHash() {
+  if (!S.ds) return;
+  const p = new URLSearchParams();
+  p.set('d', S.ds); if (S.measure) p.set('m', S.measure); p.set('v', S.view);
+  S.ents.forEach(e => p.append('e', e.id));
+  p.set('g', S.gran); p.set('k', S.kind); p.set('yf', S.yf); p.set('yt', S.yt);
+  p.set('ry', S.ry); p.set('rp', S.rp); p.set('rn', S.rn); p.set('rl', S.rl); p.set('ro', S.ro); p.set('hn', S.hn ? 1 : 0);
+  history.replaceState(null, '', '#' + p.toString());
+}
+function readHash() {
+  if (location.hash.length < 2) return false;
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.get('d')) return false;
+  S.ds = p.get('d'); S.measure = p.get('m') || ''; S.view = p.get('v') === 'rank' ? 'rank' : 'trend';
+  S.ents = p.getAll('e').map(id => ({ id, label: clean(id) }));
+  S.gran = p.get('g') || 'native'; S.kind = p.get('k') === 'bar' ? 'bar' : 'line';
+  S.yf = p.get('yf') || ''; S.yt = p.get('yt') || ''; S.ry = p.get('ry') || ''; S.rp = p.get('rp') || 'auto';
+  S.rn = +p.get('rn') || 15; S.rl = p.get('rl') || ''; S.ro = p.get('ro') === 'asc' ? 'asc' : 'desc'; S.hn = p.get('hn') !== '0';
+  return true;
+}
+
+/* ───────── boot ───────── */
+(async function init() {
+  loadOverview();
+  try {
+    const c = await api('catalog');
+    catalog = c.datasets;
+  } catch (e) {
+    $('#ds-list').innerHTML = `<div class="p-3 small text-danger">${esc(e.message)}</div>`;
+    setState(msg('bi-inbox', 'No data to chart yet', 'Run the pipeline (Pipeline Control → Load to Database), then come back.'));
+    return;
+  }
+  if (!catalog.length) { renderDatasets(); setState(msg('bi-inbox', 'No data to chart yet', 'Run the pipeline (Pipeline Control → Load to Database), then come back.')); return; }
+  const restored = readHash() && catalog.some(d => d.id === S.ds);
+  if (!restored) {
+    const pick = catalog.filter(d => d.span !== 'no time axis' && d.entities <= 400).sort((a, b) => b.rows - a.rows)[0] || catalog[0];
+    S.ds = pick.id;
+  }
+  renderDatasets();
+  const el = $('#ds-list .viz-item.active'); if (el) el.scrollIntoView({ block: 'nearest' });
+  await selectDataset(S.ds, !restored || !S.ents.length, restored);
+})();
+})();
+</script>
+{% endverbatim %}
+{% endblock %}

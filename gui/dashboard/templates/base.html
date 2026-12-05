@@ -163,6 +163,11 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a class="nav-link {% if request.resolver_match.url_name == 'visualize' %}active{% endif %}" href="{% url 'visualize' %}">
+                            <i class="bi bi-bar-chart-line"></i> Visualize
+                        </a>
+                    </li>
+                    <li class="nav-item">
                         <a class="nav-link {% if request.resolver_match.url_name == 'observations' %}active{% endif %}" href="{% url 'observations' %}">
                             <i class="bi bi-search"></i> Data Explorer
                         </a>

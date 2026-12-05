@@ -98,6 +98,18 @@ mise exec -- pg_ctl -D .pgdata -l .pgdata/logfile start
 python main.py
 ```
 
+## Visualization (no Tableau needed)
+
+The Django GUI includes a **Visualize** page (`/visualize/`) that charts whatever is loaded in the warehouse:
+
+- Overview: row/dataset counts, rows per category, observations per year
+- **Trend over time**: compare up to 8 areas/items, monthly / quarterly / yearly, line or bars
+- **Ranking**: top/lowest N by year and period, filterable by hierarchy level (national / region / province)
+- Export the chart as **PNG**, the plotted data as **CSV**, or **copy a link** that restores the exact chart
+
+Charts are drawn with a vendored copy of Chart.js (`gui/dashboard/static/dashboard/vendor/`), so no CDN is needed for them.
+Logic lives in `gui/dashboard/viz.py`; JSON endpoints in `gui/dashboard/viz_views.py`.
+
 ## API Documentation
 
 Once running, the API is available at `http://localhost:5000/api/v1/`.
